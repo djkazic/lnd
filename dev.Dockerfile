@@ -13,15 +13,26 @@ RUN apk add --no-cache --update alpine-sdk \
 # Copy in the local repository to build from.
 COPY . /go/src/github.com/lightningnetwork/lnd
 
+# BUILD_TAGS selects the Go build tags. Default includes `switchrpc`; override
+# with `--build-arg BUILD_TAGS="..."` (omit switchrpc for a tag-off build).
+ARG BUILD_TAGS="autopilotrpc signrpc switchrpc walletrpc chainrpc invoicesrpc watchtowerrpc neutrinorpc monitoring peersrpc kvdb_postgres kvdb_etcd kvdb_sqlite"
+
 # Build only the release binaries copied into the final stage (lnd and lncli).
 # Note: When using `docker build`, setting the environmental variable
 # `DOCKER_BUILDKIT=1` is required to enable
 # [BuildKit](https://docs.docker.com/build/buildkit)
 # so that the cache mounts can be used.
+#
+# NOTE(calvin): This build contains `switchrpc`, for use with the external
+# router (payment service). Only a *single* router may dispatch at a time.
+# A switchrpc build refuses the local payment-sending RPCs by default, so
+# the embedded router cannot collide with the external one; pass
+# --enable-local-payment-dispatch to override that. Allow all in-flight
+# attempts to complete before swapping back to a local-router build.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     cd /go/src/github.com/lightningnetwork/lnd \
-    && make release-install
+    && make release-install tags="${BUILD_TAGS}"
 
 # Start a new, final image to reduce size.
 FROM alpine AS final
